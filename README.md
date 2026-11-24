@@ -134,6 +134,30 @@ Environment variables:
   dates are stored shifted.  Past the limit, `sre` exits without
   printing anything.
 
+## Windows, and running it as a door
+
+`build-windows.cmd` builds `sre.exe` with Microsoft's C++ compiler
+(Visual Studio or its Build Tools, with "Desktop development with
+C++").  The C runtime is linked in, so `sre.exe` needs nothing else.
+Set up a game directory as `tools/newgame.sh` does: copy `game/` into
+it and make `DATA`, `NEWS` and `BACKUP`.  In a console, the game shows
+its code page 437 screens and ANSI colours itself.
+
+On a BBS, give the game the BBS's `DOOR32.SYS` with `/Door32=<path>`,
+and start it in the game directory:
+
+    sre.exe /Door32=C:\bbs\node1\DOOR32.SYS
+
+The player's name is the alias in `DOOR32.SYS` (or the real name, if
+there's no alias), and the time limit is its minutes left.  With comm
+type 2 the game talks over the socket whose handle is in the file, as a
+Telnet line: Telnet commands are dropped, and CR LF or CR NUL is one
+Enter.  Otherwise it talks over standard input and output, so it also
+works as a door that pipes them.  A hang-up ends the game as a dropped
+carrier did.  This works on Linux and macOS too, where the handle is a
+descriptor.  Without `/Door32`, the game reads `DOORFILE.SR`.  As in the
+original, one player plays at a time.
+
 ## Running it on the web
 
 `server/` contains `sre-server`, which runs the game the way a BBS ran a

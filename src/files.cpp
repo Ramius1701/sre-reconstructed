@@ -2,9 +2,10 @@
 #include "files.h"
 #include "brtl.h"
 #include <string.h>
+#include "port.h"
+#ifndef _WIN32
 #include <dirent.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#endif
 #include <errno.h>
 
 // ---------------------------------------------------------------------
@@ -29,6 +30,8 @@ std::string HostPath(const char *dospath)
                 for (size_t k = 0; k < found.size(); k++)
                     if (found[k] >= 'a' && found[k] <= 'z')
                         found[k] = (char)(found[k] - 32);
+#ifndef _WIN32
+                // (Windows matches names without regard to case itself.)
                 DIR *d = opendir(out.c_str());
                 if (d) {
                     struct dirent *e;
@@ -40,6 +43,7 @@ std::string HostPath(const char *dospath)
                     }
                     closedir(d);
                 }
+#endif
                 out += "/";
                 out += found;
             }

@@ -1,7 +1,8 @@
 // Program entry (segment 1848).
 #include "sre.h"
 #include <stdio.h>
-#include <unistd.h>
+#include "port.h"
+#include "host.h"
 
 Resource r_unregistered("System.Unregistered", (int32)0);  // 50d0
 Resource r_flavor("Flavor", (int32)0);                     // 50dc
@@ -226,6 +227,24 @@ static void DumpEmpires()
 
 int main(int argc, char **argv)
 {
+    // /Door32=<path>: the BBS's DOOR32.SYS, in place of DOORFILE.SR.  It
+    // is read before the game changes to its directory (the path may be
+    // relative to where the BBS started the door), and taken off the
+    // command line.
+    int n = 1;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if ((a[0] == '/' || a[0] == '-') && b_strnicmp(a + 1, "Door32=", 7) == 0) {
+            if (!Door32Load(a + 8)) {
+                fprintf(stderr, "sre: cannot read %s\n", a + 8);
+                return 1;
+            }
+        } else {
+            argv[n++] = argv[i];
+        }
+    }
+    argv[n] = 0;
+    argc = n;
     g_argc = argc;
     g_argv = argv;
     const char *dir = getenv("SRE_DIR");
@@ -233,6 +252,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "sre: cannot change to %s\n", dir);
         return 1;
     }
+    if (g_door32.loaded && g_door32.commtype == 2)
+        HostUseSocket(g_door32.handle);
     TermInit();
     InitTime();
     g_empires = new Empire[MAXEMPIRES];

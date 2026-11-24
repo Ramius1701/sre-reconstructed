@@ -319,6 +319,19 @@ extern Pirate *g_pirates;  // DS:c932
 extern Galaxy g_galaxy;         // DS:cd6a
 extern System g_system;         // DS:d196
 extern DoorInfo g_door;         // DS:d360
+
+// DOOR32.SYS, given as /Door32=<path> (door.cpp).
+struct Door32Info {
+    int loaded;
+    int commtype;               // 0 local, 1 serial, 2 telnet (a socket)
+    intptr_t handle;
+    long baud;
+    char name[0x20];
+    long minutes;
+    int ansi;
+};
+extern Door32Info g_door32;
+int Door32Load(const char *path);
 extern Empire *g_current;       // DS:2b54
 extern int16 g_open;            // DS:3ee6 galaxy open count
 

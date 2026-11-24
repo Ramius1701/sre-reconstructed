@@ -2,14 +2,10 @@
 #include "devices.h"
 #include "resource.h"
 #include "brtl.h"
+#include "host.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <termios.h>
-#include <poll.h>
-#include <errno.h>
-#include <signal.h>
 
 int16 g_timeout = 60;
 int16 g_lastremote = 0;
@@ -38,10 +34,8 @@ OFStream klog;
 static Resource r_userbreak("UserBreak", 1);
 
 // ---------------------------------------------------------------------
-// Host terminal: stdout/stdin stand in for the FOSSIL driver.
+// Host terminal (host.h) stands in for the FOSSIL driver.
 
-static struct termios g_saved;
-static int g_rawmode = 0;
 static char g_outbuf[4096];
 static int g_outlen = 0;
 static int g_peek = -2;
@@ -49,53 +43,74 @@ static int g_peek = -2;
 void TermRestore()
 {
     TermFlush();
-    if (g_rawmode) {
-        tcsetattr(0, TCSANOW, &g_saved);
-        g_rawmode = 0;
-    }
-}
-
-// A hangup (SIGHUP, as when a server closes the terminal) is the end of
-// the input, as a dropped carrier was: the game saves and exits.
-static volatile sig_atomic_t g_hangup = 0;
-
-static void OnHangup(int)
-{
-    g_hangup = 1;
+    HostTermRestore();
 }
 
 void TermInit()
 {
     atexit(TermFlush);
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = OnHangup;      // no SA_RESTART: a waiting read returns
-    sigaction(SIGHUP, &sa, 0);
-    if (isatty(0) && tcgetattr(0, &g_saved) == 0) {
-        struct termios t = g_saved;
-        t.c_iflag &= ~(ICRNL | INLCR | IXON | ISTRIP);
-        t.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
-        t.c_cc[VMIN] = 1;
-        t.c_cc[VTIME] = 0;
-        tcsetattr(0, TCSANOW, &t);
-        g_rawmode = 1;
-        atexit(TermRestore);
-    }
+    HostTermInit();
+    atexit(TermRestore);
 }
 
 void TermFlush()
 {
     int off = 0;
     while (off < g_outlen) {
-        ssize_t r = write(1, g_outbuf + off, g_outlen - off);
-        if (r <= 0) {
-            if (r < 0 && errno == EINTR)
-                continue;
+        int r = HostTermWrite(g_outbuf + off, g_outlen - off);
+        if (r <= 0)
             break;
-        }
-        off += (int)r;
+        off += r;
     }
     g_outlen = 0;
+}
+
+// A door's socket carries Telnet: its commands (IAC ...) are dropped, and
+// the line end a Telnet client sends for Enter (CR LF or CR NUL) becomes
+// the CR the game expects.  The result is a byte for the game, or -2 when
+// the byte was taken up by Telnet.
+static int g_tnstate = 0;
+
+static int TelnetFilter(int c)
+{
+    if (c < 0 || !HostIsSocket())
+        return c;
+    switch (g_tnstate) {
+    case 1:                         // after IAC
+        if (c == 255) {
+            g_tnstate = 0;
+            return 255;
+        }
+        if (c >= 251 && c <= 254)   // WILL, WONT, DO, DONT: one more byte
+            g_tnstate = 2;
+        else if (c == 250)          // SB: until IAC SE
+            g_tnstate = 3;
+        else
+            g_tnstate = 0;
+        return -2;
+    case 2:
+        g_tnstate = 0;
+        return -2;
+    case 3:
+        if (c == 255)
+            g_tnstate = 4;
+        return -2;
+    case 4:
+        g_tnstate = c == 240 ? 0 : 3;
+        return -2;
+    case 5:                         // after CR
+        g_tnstate = 0;
+        if (c == '\n' || c == 0)
+            return -2;
+        break;
+    }
+    if (c == 255) {
+        g_tnstate = 1;
+        return -2;
+    }
+    if (c == '\r')
+        g_tnstate = 5;
+    return c;
 }
 
 // The game's text is in the IBM PC character set (code page 437).  A
@@ -134,7 +149,7 @@ static int Utf8Terminal()
                 loc = getenv("LC_CTYPE");
             if (!loc || !*loc)
                 loc = getenv("LANG");
-            utf8 = isatty(1) && loc && (strstr(loc, "UTF-8") || strstr(loc, "utf8") ||
+            utf8 = HostOutputIsTerminal() && loc && (strstr(loc, "UTF-8") || strstr(loc, "utf8") ||
                                          strstr(loc, "UTF8") || strstr(loc, "utf-8"));
         }
     }
@@ -188,15 +203,16 @@ void TermWriteGlyphs(const char *s, int n)
 // 1 if a character (or end of input) is waiting.
 int TermReady()
 {
-    if (g_peek != -2 || g_hangup)
+    if (g_peek != -2)
         return 1;
     TermFlush();
-    struct pollfd p;
-    p.fd = 0;
-    p.events = POLLIN;
-    p.revents = 0;
-    if (poll(&p, 1, 0) > 0)
-        return 1;
+    while (HostTermReady()) {
+        int c = TelnetFilter(HostTermRead());
+        if (c != -2) {
+            g_peek = c;
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -208,16 +224,10 @@ int TermGetc()
         return c;
     }
     TermFlush();
-    unsigned char c;
     for (;;) {
-        if (g_hangup)
-            return -1;
-        ssize_t r = read(0, &c, 1);
-        if (r == 1)
+        int c = TelnetFilter(HostTermRead());
+        if (c != -2)
             return c;
-        if (r < 0 && errno == EINTR)
-            continue;
-        return -1;
     }
 }
 

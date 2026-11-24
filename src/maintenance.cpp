@@ -1,8 +1,7 @@
 // Hourly and daily maintenance, and the newspaper (segment 5681).
 #include "sre.h"
 #include "events.h"
-#include <fcntl.h>
-#include <unistd.h>
+#include "port.h"
 
 
 static Resource r_deletedead("DeleteDeadPlayers", (int32)1);       // 5544
@@ -26,10 +25,10 @@ static void StatusEnd(const char *msg)
 // 5681:0079
 static void Backup(const char *from, const char *to)
 {
-    int in = open(HostPath(from).c_str(), O_RDONLY);
+    int in = open(HostPath(from).c_str(), O_RDONLY | SRE_O_BINARY);
     if (in == -1)
         return;
-    int out = open(HostPath(to).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int out = open(HostPath(to).c_str(), O_WRONLY | O_CREAT | O_TRUNC | SRE_O_BINARY, 0666);
     if (out == -1) {
         g_errlog << "Could not generate backup file for " << from << ".\n";
         close(in);

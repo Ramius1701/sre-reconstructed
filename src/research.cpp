@@ -2,7 +2,7 @@
 // Data/Research.DAT (segment 6db3).
 #include "sre.h"
 #include "research.h"
-#include <sys/stat.h>
+#include "port.h"
 
 static const char *RESEARCH_DAT = "Data/Research.DAT";     // DS:a514
 static const char *RESEARCH_LST = "Text/Research.LST";     // DS:a518

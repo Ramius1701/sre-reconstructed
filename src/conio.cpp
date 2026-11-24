@@ -2,7 +2,7 @@
 #include "sre.h"
 #include "conio.h"
 #include <stdio.h>
-#include <unistd.h>
+#include "port.h"
 
 WindowOut kwin;
 WindowIn kwinin;

@@ -3,8 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <sys/time.h>
-#include <unistd.h>
+#include "port.h"
 
 int16 b_stricmp(const char *a, const char *b)
 {

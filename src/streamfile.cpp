@@ -1,8 +1,7 @@
 // Files of streamable objects (segment 1629).
 #include "sre.h"
 #include "streamfile.h"
-#include <fcntl.h>
-#include <unistd.h>
+#include "port.h"
 #include <errno.h>
 
 static ClassEntry *g_classes;           // DS:43f0
@@ -55,7 +54,7 @@ RawFile::~RawFile()
 // 1629:0c06: open (always creating), binary.
 void RawFile::open(const String &n, int16 mode)
 {
-    int flags = O_CREAT;
+    int flags = O_CREAT | SRE_O_BINARY;
     if (mode & FM_READ)
         flags |= O_RDONLY;
     else if (mode & FM_WRITE)

@@ -6,6 +6,48 @@ void ShowHelpTopic(String topic);
 
 static const char *DOOR_FILE = "DOORFILE.SR";       // DS:bc10
 
+// ---------------------------------------------------------------------
+// DOOR32.SYS, the drop file of 32-bit BBSes (not in the original): comm
+// type, handle, baud, BBS, user number, real name, alias, security level,
+// minutes left, emulation, node.
+Door32Info g_door32;
+
+static int Door32Line(FILE *f, char *buf, int size)
+{
+    if (!fgets(buf, size, f))
+        return 0;
+    size_t n = strlen(buf);
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))
+        buf[--n] = 0;
+    return 1;
+}
+
+int Door32Load(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    char line[11][0x100];
+    int n = 0;
+    while (n < 11 && Door32Line(f, line[n], sizeof(line[n])))
+        n++;
+    fclose(f);
+    if (n < 9)
+        return 0;
+    Door32Info &d = g_door32;
+    d.commtype = atoi(line[0]);
+    d.handle = (intptr_t)strtoll(line[1], 0, 10);
+    d.baud = atol(line[2]);
+    // The player's name in the game: the alias, or the real name.
+    const char *name = line[6][0] ? line[6] : line[5];
+    strncpy(d.name, name, sizeof(d.name) - 1);
+    d.name[sizeof(d.name) - 1] = 0;
+    d.minutes = atol(line[8]);
+    d.ansi = n >= 10 ? atoi(line[9]) != 0 : 1;
+    d.loaded = 1;
+    return 1;
+}
+
 // 7389:0000
 static void DoorDefaults(DoorInfo *d)
 {
@@ -26,7 +68,18 @@ void DoorRead(DoorInfo *d)
     char buf[0x148];
     DoorDefaults(d);
     IFStream f(DOOR_FILE, 0);
-    if (!f.fail()) {
+    if (g_door32.loaded) {
+        strcpy(d->name, g_door32.name);
+        d->ansi = g_door32.ansi;
+        d->ibm = -1;                // as ANSI
+        d->pagelen = 0x18;
+        int32 v = g_door32.baud > 0 ? g_door32.baud : 38400;
+        d->baud = (v > 0xffff) ? 0x9600 : (uint16)v;
+        d->port = g_door32.commtype == 0 ? 0 : 1;
+        v = g_door32.minutes;
+        d->minutes = v > 0x7fff ? 0x7fff : (int16)v;
+        d->loaded = 1;
+    } else if (!f.fail()) {
         f >> d->name;
         f >> buf;
         d->ansi = (int16)b_atol(buf);
@@ -43,7 +96,7 @@ void DoorRead(DoorInfo *d)
         v = b_atol(buf);
         d->minutes = v > 0x7fff ? 0x7fff : (int16)v;
     }
-    if (!f.fail())
+    if (!g_door32.loaded && !f.fail())
         d->loaded = 1;
     d->lockbaud = d->baud;
     Resource ransi("Ansi", (int32)d->ansi);
